@@ -69,11 +69,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!res.ok) throw new Error(data.error || 'Không thể tải cấu hình');
 
       if (data.ok && data.env) {
-        if (data.env.hasZaloToken && (data.env.hasGeminiKey || data.env.hasFreeModelKey)) {
+        if (data.env.hasZaloToken && (data.env.hasLlmKey || data.env.hasGeminiKey || data.env.hasFreeModelKey)) {
           pulseDot.className = 'pulse-dot online';
-          systemStatusText.textContent = data.env.hasFreeModelKey
-            ? 'Hệ Thống Sẵn Sàng · Ưu Tiên FreeModel'
-            : 'Hệ Thống Sẵn Sàng 24/7';
+          systemStatusText.textContent = data.env.hasLlmKey
+            ? 'Hệ Thống Sẵn Sàng · Ưu Tiên LLM Chính'
+            : (data.env.hasFreeModelKey
+              ? 'Hệ Thống Sẵn Sàng · Ưu Tiên FreeModel'
+              : 'Hệ Thống Sẵn Sàng 24/7');
         } else {
           pulseDot.className = 'pulse-dot';
           systemStatusText.textContent = 'Cần Cấu Hình Biến Môi Trường';
@@ -141,15 +143,21 @@ document.addEventListener('DOMContentLoaded', () => {
             <span class="val" style="color: #34d399;">✅ Đã kết nối</span>
           </div>
           <div class="profile-item">
-            <span>FreeModel API Key:</span>
-            <span class="val" style="color: ${envInfo.hasFreeModelKey ? '#34d399' : '#f59e0b'};">
-              ${envInfo.hasFreeModelKey ? `✅ Ưu tiên · ${escapeHtml(envInfo.freeModel)}` : '⚠️ Chưa cấu hình'}
+            <span>LLM API Chính:</span>
+            <span class="val" style="color: ${envInfo.hasLlmKey ? '#34d399' : '#f59e0b'};">
+              ${envInfo.hasLlmKey ? `✅ Ưu tiên · ${escapeHtml(envInfo.llmModel)}` : '⚠️ Chưa cấu hình'}
             </span>
           </div>
           <div class="profile-item">
             <span>Google Gemini Key (dự phòng):</span>
             <span class="val" style="color: ${envInfo.hasGeminiKey ? '#34d399' : '#f87171'};">
               ${envInfo.hasGeminiKey ? '✅ Đã kích hoạt' : '⚠️ Chưa cấu hình'}
+            </span>
+          </div>
+          <div class="profile-item">
+            <span>FreeModel API Key (${envInfo.hasLlmKey ? 'dự phòng' : 'ưu tiên'}):</span>
+            <span class="val" style="color: ${envInfo.hasFreeModelKey ? '#34d399' : '#f59e0b'};">
+              ${envInfo.hasFreeModelKey ? `✅ ${envInfo.hasLlmKey ? 'Dự phòng' : 'Ưu tiên'} · ${escapeHtml(envInfo.freeModel)}` : '⚠️ Chưa cấu hình'}
             </span>
           </div>
           <div class="profile-item">

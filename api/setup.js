@@ -25,6 +25,9 @@ module.exports = async function handler(req, res) {
     const localFiles = avatarService.getLocalAvatarFiles();
     const localFile = localFiles.length > 0 ? localFiles[0] : null;
     const hasCustomAvatar = Boolean(process.env.BOT_AVATAR_URL || process.env.GOOGLE_DRIVE_FOLDER_ID || localFiles.length > 0);
+    const hasLlmKey = Boolean((process.env.LLM_API_KEY || '').trim());
+    const llmModel = (process.env.LLM_MODEL || 'anthropic/claude-opus-5.5').trim();
+    const llmBaseUrl = (process.env.LLM_BASE_URL || 'https://openrouter.ai/api/v1').trim();
     const hasFreeModelKey = Boolean(process.env.FREEMODEL_API_KEY);
     const hasSerpApiKey = Boolean((process.env.SERPAPI_API_KEY || process.env.SERP_API_KEY || process.env.serpapi_api_key || '').trim());
     const hasTavilyKey = Boolean((process.env.TAVILY_API_KEY || process.env.tavily_api_key || '').trim());
@@ -37,6 +40,9 @@ module.exports = async function handler(req, res) {
       ok: true,
       env: {
         hasZaloToken: Boolean(process.env.ZALO_BOT_TOKEN),
+        hasLlmKey,
+        llmModel,
+        llmBaseUrl,
         hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
         hasFreeModelKey,
         hasSerpApiKey,
@@ -56,7 +62,9 @@ module.exports = async function handler(req, res) {
         defaultWeatherCity,
         morningDigestWindow: '07:30–07:44 GMT+7',
         geminiModel,
-        preferredModel: hasFreeModelKey ? `FreeModel · ${freeModel}` : `Gemini · ${geminiModel}`,
+        preferredModel: hasLlmKey
+          ? `LLM · ${llmModel}`
+          : (hasFreeModelKey ? `FreeModel · ${freeModel}` : `Gemini · ${geminiModel}`),
         avatarUrl: avatarDetails.currentSampleUrl,
         avatarSource: avatarDetails.sourceProvider,
         avatarCount: avatarDetails.totalAvatars,

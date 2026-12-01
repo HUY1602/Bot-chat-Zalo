@@ -6,8 +6,10 @@ const { generateAnswer, generateAnswerWithAction } = require('../lib/gemini-serv
 async function withGeminiResponses(responses, run) {
   const originalFetch = global.fetch;
   const originalFreeModelKey = process.env.FREEMODEL_API_KEY;
+  const originalLlmKey = process.env.LLM_API_KEY;
   const requests = [];
   delete process.env.FREEMODEL_API_KEY;
+  delete process.env.LLM_API_KEY;
 
   global.fetch = async (url, options) => {
     requests.push({ url, body: JSON.parse(options.body) });
@@ -24,18 +26,25 @@ async function withGeminiResponses(responses, run) {
     } else {
       process.env.FREEMODEL_API_KEY = originalFreeModelKey;
     }
+    if (originalLlmKey === undefined) {
+      delete process.env.LLM_API_KEY;
+    } else {
+      process.env.LLM_API_KEY = originalLlmKey;
+    }
   }
 }
 
 async function withFreeModelResponses(responses, run) {
   const originalFetch = global.fetch;
   const originalEnvironment = {
+    llmKey: process.env.LLM_API_KEY,
     apiKey: process.env.FREEMODEL_API_KEY,
     baseUrl: process.env.FREEMODEL_BASE_URL,
     model: process.env.FREEMODEL_MODEL,
     geminiKey: process.env.GEMINI_API_KEY
   };
   const requests = [];
+  delete process.env.LLM_API_KEY;
   process.env.FREEMODEL_API_KEY = 'test-free-model-key';
   process.env.FREEMODEL_BASE_URL = 'https://freemodel.test/v1';
   process.env.FREEMODEL_MODEL = 'test-free-model';
@@ -56,9 +65,62 @@ async function withFreeModelResponses(responses, run) {
   } finally {
     global.fetch = originalFetch;
     for (const [name, value] of Object.entries({
+      LLM_API_KEY: originalEnvironment.llmKey,
       FREEMODEL_API_KEY: originalEnvironment.apiKey,
       FREEMODEL_BASE_URL: originalEnvironment.baseUrl,
       FREEMODEL_MODEL: originalEnvironment.model,
+      GEMINI_API_KEY: originalEnvironment.geminiKey
+    })) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  }
+}
+
+async function withPrimaryLlmResponses(responses, run) {
+  const originalFetch = global.fetch;
+  const originalEnvironment = {
+    llmKey: process.env.LLM_API_KEY,
+    llmBaseUrl: process.env.LLM_BASE_URL,
+    llmModel: process.env.LLM_MODEL,
+    freeKey: process.env.FREEMODEL_API_KEY,
+    freeBaseUrl: process.env.FREEMODEL_BASE_URL,
+    freeModel: process.env.FREEMODEL_MODEL,
+    geminiKey: process.env.GEMINI_API_KEY
+  };
+  const requests = [];
+  process.env.LLM_API_KEY = 'test-openrouter-key';
+  process.env.LLM_BASE_URL = 'https://openrouter.test/api/v1';
+  process.env.LLM_MODEL = 'anthropic/claude-opus-5.5';
+  process.env.GEMINI_API_KEY = 'test-gemini-key';
+  process.env.FREEMODEL_API_KEY = 'test-free-model-key';
+  process.env.FREEMODEL_BASE_URL = 'https://freemodel.test/v1';
+  process.env.FREEMODEL_MODEL = 'test-free-model';
+
+  global.fetch = async (url, options) => {
+    requests.push({ url, headers: options.headers, body: JSON.parse(options.body) });
+    const response = typeof responses === 'function' ? responses(url, requests.length) : responses.shift();
+    return {
+      ok: response.ok !== false,
+      status: response.status || 200,
+      json: async () => response.body || response
+    };
+  };
+
+  try {
+    return await run(requests);
+  } finally {
+    global.fetch = originalFetch;
+    for (const [name, value] of Object.entries({
+      LLM_API_KEY: originalEnvironment.llmKey,
+      LLM_BASE_URL: originalEnvironment.llmBaseUrl,
+      LLM_MODEL: originalEnvironment.llmModel,
+      FREEMODEL_API_KEY: originalEnvironment.freeKey,
+      FREEMODEL_BASE_URL: originalEnvironment.freeBaseUrl,
+      FREEMODEL_MODEL: originalEnvironment.freeModel,
       GEMINI_API_KEY: originalEnvironment.geminiKey
     })) {
       if (value === undefined) {
@@ -447,4 +509,47 @@ test('grounded replies handle the reported APEC question, failures and model-req
       });
     });
   } finally { searchService.searchWebDetailed = originalSearch; }
+});
+
+test('Primary LLM (OpenRouter) priority with Gemini and FreeModel fallbacks', async t => {
+  await t.test('uses LLM_API_KEY / LLM_BASE_URL / LLM_MODEL as the primary model', async () => {
+    await withPrimaryLlmResponses([
+      freeModelResponse('Dạ em nghe nè anh ơi! 🫧')
+    ], async requests => {
+      const answer = await generateAnswer('[Huy]: chào em', { model: 'test-gemini-model' });
+      assert.equal(answer, 'Dạ em nghe nè anh ơi! 🫧');
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].url, 'https://openrouter.test/api/v1/chat/completions');
+      assert.equal(requests[0].body.model, 'anthropic/claude-opus-5.5');
+      assert.equal(requests[0].headers.Authorization, 'Bearer test-openrouter-key');
+    });
+  });
+
+  await t.test('falls back to Gemini first, then FreeModel if both primary LLM and Gemini fail', async () => {
+    await withPrimaryLlmResponses(url => {
+      if (url.startsWith('https://openrouter.test/')) {
+        return { ok: false, status: 402, body: { error: { message: 'insufficient credits' } } };
+      }
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return { ok: true, body: { error: { code: 503, message: 'service unavailable' } } };
+      }
+      return freeModelResponse('FreeModel dự phòng đã trả lời ạ.');
+    }, async requests => {
+      const answer = await generateAnswer('Hỏi thử', { model: 'test-gemini-model' });
+      assert.equal(answer, 'FreeModel dự phòng đã trả lời ạ.');
+      assert.ok(requests[0].url.startsWith('https://openrouter.test/'));
+      assert.match(requests[1].url, /generativelanguage\.googleapis\.com/);
+      assert.ok(requests.at(-1).url.startsWith('https://freemodel.test/'));
+    });
+  });
+
+  await t.test('reports primary LLM model and Gemini/FreeModel fallbacks when asked about bot model', async () => {
+    await withPrimaryLlmResponses([], async requests => {
+      const { action } = await generateAnswerWithAction('Em đang dùng model gì?', { model: 'test-gemini-fallback' });
+      assert.equal(requests.length, 0);
+      assert.match(action.text, /anthropic\/claude-opus-5\.5/);
+      assert.match(action.text, /Gemini \(test-gemini-fallback\)/);
+      assert.match(action.text, /FreeModel \(test-free-model\)/);
+    });
+  });
 });
