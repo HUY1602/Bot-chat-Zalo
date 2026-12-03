@@ -12,6 +12,7 @@ const reminderService = require('../lib/reminder-service');
 const { parseReminderEditCommand } = require('../lib/reminder-commands');
 const dailyDigestService = require('../lib/daily-digest-service');
 const weatherService = require('../lib/weather-service');
+const quizService = require('../lib/quiz-service');
 
 const { requireWebhook } = require('../lib/auth');
 
@@ -405,7 +406,7 @@ module.exports = async function handler(req, res) {
 
     // 1. Built-in command: /start hoặc /help
     if (userQuery === '/start' || userQuery === '/help' || userQuery === '!help') {
-      const helpText = `Chào ${senderName} nè! Em là Bọt biển cute 🫧✨\n\nEm là trợ lý AI trong nhóm Zalo này, anh cần gì cứ hỏi em nha!\n\n📌 Các tính năng của em:\n• Hỏi đáp thông minh: Gõ @tên_bot kèm câu hỏi hoặc Reply tin nhắn của em\n• ☀️ Điểm tin sáng 7h30: Tự động gửi lời chúc & thời tiết mỗi sáng (/morning, /diemtin on/off, /diemtin city Hà Nội)\n• 🌤️ Thời tiết: /thoitiet <tỉnh/thành phố> (ví dụ: /thoitiet Đà Nẵng)\n• ⏰ Hẹn giờ & Nhắc việc: "nhắc anh 10 phút nữa uống nước", /reminders, /huynhac\n• 🔁 Nhắc lặp: /repeat daily 08:00 uống nước; /repeat weekly mon 08:00 họp\n• ⏳ Hoãn: /hoannhac ID 15m | ✏️ Sửa: /suanhac ID gio 08:30\n• 📝 Tóm tắt hội thoại: /tomtat, /summary\n• 🎨 Vẽ tranh AI: "vẽ + mô tả" hoặc "/draw ..."\n• 📸 Xem ảnh của em: "cho xem ảnh bot", "xem mặt bot"\n• /id: Xem User ID & Chat ID | /ping: Kiểm tra bot | /reset: Xóa bộ nhớ`;
+      const helpText = `Chào ${senderName} nè! Em là Bọt biển cute 🫧✨\n\nEm là trợ lý AI trong nhóm Zalo này, anh cần gì cứ hỏi em nha!\n\n📌 Các tính năng của em:\n• Hỏi đáp thông minh: Gõ @tên_bot kèm câu hỏi hoặc Reply tin nhắn của em\n• 🎯 Đố vui & Đố mẹo nhanh: /dovui [chủ đề], /domeo, /goiy, /boqua, /bxh\n• ☀️ Điểm tin sáng 7h30: Tự động gửi lời chúc & thời tiết mỗi sáng (/morning, /diemtin on/off, /diemtin city Hà Nội)\n• 🌤️ Thời tiết: /thoitiet <tỉnh/thành phố> (ví dụ: /thoitiet Đà Nẵng)\n• ⏰ Hẹn giờ & Nhắc việc: "nhắc anh 10 phút nữa uống nước", /reminders, /huynhac\n• 🔁 Nhắc lặp: /repeat daily 08:00 uống nước; /repeat weekly mon 08:00 họp\n• ⏳ Hoãn: /hoannhac ID 15m | ✏️ Sửa: /suanhac ID gio 08:30\n• 📝 Tóm tắt hội thoại: /tomtat, /summary\n• 🎨 Vẽ tranh AI: "vẽ + mô tả" hoặc "/draw ..."\n• 📸 Xem ảnh của em: "cho xem ảnh bot", "xem mặt bot"\n• /id: Xem User ID & Chat ID | /ping: Kiểm tra bot | /reset: Xóa bộ nhớ`;
       await botService.sendMessage(chatId, helpText, msgId);
       return res.status(200).json({ ok: true });
     }
@@ -642,6 +643,25 @@ module.exports = async function handler(req, res) {
       );
 
       return res.status(200).json({ ok: true, action: 'summarizeConversation', count: recentMessages.length });
+    }
+
+    // 2.8 Đố vui / Đố mẹo nhanh: /dovui, /domeo, /quiz, /goiy, /boqua, /bxh hoặc trả lời A/B/C/D
+    if (userQuery && !imageBuffer) {
+      const activeQuiz = await quizService.getActiveQuiz(chatId);
+      const isReplyToQuiz = /ĐỐ\s+(?:MẸO|VUI)\s+NHANH|Gợi ý:\s*\/goiy|Bỏ qua:\s*\/boqua/iu.test(quoteText);
+      const quizCmd = quizService.parseQuizCommand(userQuery, { activeQuiz, isReplyToQuiz });
+
+      if (quizCmd) {
+        const quizResult = await quizService.handleQuizCommand(chatId, quizCmd, {
+          playerKey: userId || senderName,
+          senderName
+        });
+
+        if (quizResult?.message) {
+          await botService.sendMessage(chatId, quizResult.message, msgId);
+          return res.status(200).json({ ok: true, action: quizResult.action || 'quiz' });
+        }
+      }
     }
 
     // 3. Nếu người dùng chỉ tag bot mà không hỏi gì và cũng không gửi kèm ảnh

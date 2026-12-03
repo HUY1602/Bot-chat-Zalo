@@ -6,6 +6,7 @@
 const geminiService = require('../lib/gemini-service');
 const avatarService = require('../lib/avatar-service');
 const imageService = require('../lib/image-service');
+const quizService = require('../lib/quiz-service');
 
 const { requireAdmin } = require('../lib/auth');
 
@@ -35,6 +36,25 @@ module.exports = async function handler(req, res) {
       });
     } catch (err) {
       return res.status(500).json({ ok: false, error: `Lỗi tạo ảnh: ${err.message}` });
+    }
+  }
+
+  // Fast-path: Đố vui / Đố mẹo nhanh
+  const dashboardChatId = 'dashboard-quiz';
+  const activeQuiz = await quizService.getActiveQuiz(dashboardChatId);
+  const quizCmd = quizService.parseQuizCommand(message.trim(), { activeQuiz, isReplyToQuiz: false });
+  if (quizCmd) {
+    const startTime = Date.now();
+    const quizResult = await quizService.handleQuizCommand(dashboardChatId, quizCmd, {
+      playerKey: 'dashboard-user',
+      senderName: 'Bạn'
+    });
+    if (quizResult?.message) {
+      return res.status(200).json({
+        ok: true,
+        answer: quizResult.message,
+        durationMs: Date.now() - startTime
+      });
     }
   }
 
